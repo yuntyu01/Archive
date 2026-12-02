@@ -1,0 +1,262 @@
+<!DOCTYPE html><html lang="ko"> <head><meta charset="utf-8"><!-- 테마는 화면을 그리기 전에 정한다 (깜빡임 방지) - 직접 고른 값 > 시스템 설정.
+         저장 키는 포트폴리오와 같다 (같은 주소라 한쪽에서 바꾸면 다른 쪽도 따라감) --><script>
+      (function () {
+        var t;
+        try { t = localStorage.getItem("portfolio-theme"); } catch (e) {}
+        if (t !== "light" && t !== "dark") t = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        document.documentElement.setAttribute("data-theme", t);
+      })();
+    </script><meta name="viewport" content="width=device-width, initial-scale=1"><title>HTTPS가 항상 정답은 아니었다 - CloudFront 502 장애 분석 · 윤정환</title><meta name="description" content="CloudFront 뒤 ALB 구간의 502를 openssl로 추적해 SNI 불일치를 찾고, SSL Offloading으로 풀었습니다."><link rel="canonical" href="https://yuntyu01.github.io/Archive/blog/cloudfront-502-ssl-offloading/"><meta property="og:title" content="HTTPS가 항상 정답은 아니었다 - CloudFront 502 장애 분석"><meta property="og:description" content="CloudFront 뒤 ALB 구간의 502를 openssl로 추적해 SNI 불일치를 찾고, SSL Offloading으로 풀었습니다."><meta property="og:type" content="article"><meta property="og:url" content="https://yuntyu01.github.io/Archive/blog/cloudfront-502-ssl-offloading/"><link rel="alternate" type="application/rss+xml" title="윤정환" href="/Archive/rss.xml"><link rel="icon" href="/Archive/favicon.png" type="image/png"><link rel="apple-touch-icon" href="/Archive/apple-touch-icon.png"><link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css"><link rel="stylesheet" href="/Archive/_astro/_slug_.CgW43MnL.css">
+<link rel="stylesheet" href="/Archive/_astro/_slug_.CvKKN782.css"></head> <body> <header class="wrap sitenav wide"> <a class="brand" href="/Archive/">ARCHIVE</a> <nav class="sitelinks" aria-label="사이트"> <a href="/Archive/PORTFOLIO/">PORTFOLIO</a> <a href="/Archive/blog/" aria-current="page">BLOG</a> <button class="theme-btn" id="themeBtn" type="button" aria-label="다크 모드로 전환" title="다크 모드로 전환"> <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z"></path></svg> <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"></circle><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"></path></svg> </button> </nav> </header> <main class="wrap wide">  <div class="layout" data-astro-cid-76myfbon> <article data-astro-cid-76myfbon> <!-- 깃 트리: 글 제목 ● (검정) → 큰 절(1. 2. …) ○ (회색 고리), 작은 절(2.1 …)은 원 없이. 포폴의 프로젝트 ● · 사례 ○ 와 같은 규칙 --> <div class="post-tree" data-astro-cid-76myfbon> <header class="post-head" data-astro-cid-76myfbon>  <p class="series" data-astro-cid-76myfbon> <a href="/Archive/blog/?c=Dailo%2F%EC%9E%A5%EC%95%A0%20%EB%B6%84%EC%84%9D" data-astro-cid-76myfbon>Dailo › 장애 분석</a>   </p> <h1 data-astro-cid-76myfbon>HTTPS가 항상 정답은 아니었다 - CloudFront 502 장애 분석</h1> <p class="meta" data-astro-cid-76myfbon> <time datetime="2026-01-24T00:00:00.000Z" data-astro-cid-76myfbon>2026.01.24</time>  <span data-astro-cid-76myfbon>12분 분량</span> <a href="https://velog.io/@yun60/HTTPS가-항상-정답은-아니었다-CloudFront-502-장애-분석-0cdd8v8" data-astro-cid-76myfbon>velog에 처음 게시</a> </p> <div class="tags" data-astro-cid-76myfbon> <span class="tag" data-astro-cid-76myfbon>AWS</span><span class="tag" data-astro-cid-76myfbon>CloudFront</span><span class="tag" data-astro-cid-76myfbon>TLS</span> </div> </header> <details class="toc-inline" data-astro-cid-76myfbon> <summary data-astro-cid-76myfbon>목차</summary> <ul data-astro-cid-76myfbon> <li class="d2" data-astro-cid-76myfbon> <a href="#1-배경" data-astro-cid-76myfbon>1. 배경</a> </li><li class="d2" data-astro-cid-76myfbon> <a href="#2-문제-상황-및-디버깅-전략" data-astro-cid-76myfbon>2. 문제 상황 및 디버깅 전략</a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#문제-상황" data-astro-cid-76myfbon>문제 상황</a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#디버깅-전략" data-astro-cid-76myfbon>디버깅 전략</a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#디버깅-과정" data-astro-cid-76myfbon>디버깅 과정</a> </li><li class="d2" data-astro-cid-76myfbon> <a href="#3-핵심-원인" data-astro-cid-76myfbon>3. 핵심 원인</a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#3-1-도구-선택-및-검증-전략" data-astro-cid-76myfbon>3-1. 도구 선택 및 검증 전략</a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#3-2-openssl을-통한-디버깅" data-astro-cid-76myfbon>3-2. OpenSSL을 통한 디버깅</a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#3-3-로그-분석-및-원인-확정-sni-불일치" data-astro-cid-76myfbon>3-3. 로그 분석 및 원인 확정: SNI 불일치</a> </li><li class="d2" data-astro-cid-76myfbon> <a href="#4-해결책" data-astro-cid-76myfbon>4. 해결책</a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#4-1-기술적-대안-비교" data-astro-cid-76myfbon>4-1. 기술적 대안 비교</a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#4-2-해결책-ssl-offloading-적용" data-astro-cid-76myfbon>4-2. 해결책: SSL Offloading 적용</a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#4-3-성능-검증-진짜-http가-더-빠를까" data-astro-cid-76myfbon>4-3. 성능 검증: 진짜 HTTP가 더 빠를까?</a> </li><li class="d2" data-astro-cid-76myfbon> <a href="#5-보안" data-astro-cid-76myfbon>5. 보안</a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#aws-managed-prefix-list-활용" data-astro-cid-76myfbon>AWS Managed Prefix List 활용</a> </li><li class="d2" data-astro-cid-76myfbon> <a href="#6-운영-관점" data-astro-cid-76myfbon>6. 운영 관점</a> </li><li class="d2" data-astro-cid-76myfbon> <a href="#7-결론-및-회고" data-astro-cid-76myfbon>7. 결론 및 회고</a> </li> </ul> </details> <div class="prose" data-astro-cid-76myfbon> <h2 id="1-배경">1. 배경</h2>
+<p>Spring Boot 기반의 백엔드 서비스를 AWS ECS(EC2)에 배포하고, 앞단에 CloudFront와 ALB를 두는 아키텍처를 Terraform으로 구축했습니다</p>
+<ul>
+<li><strong>Tech Stack:</strong> Java 17, Spring Boot 3.x, AWS ECS, ALB, CloudFront, Terraform</li>
+<li><strong>Architecture:</strong> User(App) ↔ CloudFront (HTTPS) ↔ ALB ↔ ECS (Private Subnet)
+<img src="/Archive/images/posts/cloudfront-502-ssl-offloading/01.png" alt="CloudFront와 ALB 뒤에 ECS(EC2)와 RDS를 두 AZ에 나눠 둔 AWS 구성"></li>
+</ul>
+<p><code>terraform apply</code>가 성공적으로 끝나고 설레는 마음으로 도메인에 접속했으나, 돌아온 것은 <strong>502 Bad Gateway</strong> 에러였습니다.</p>
+<p><del>사실 사이에 자잘한 많은 오류가 있었습니다</del></p>
+<p><img src="/Archive/images/posts/cloudfront-502-ssl-offloading/02.png" alt=""></p>
+<h2 id="2-문제-상황-및-디버깅-전략">2. 문제 상황 및 디버깅 전략</h2>
+<h3 id="문제-상황">문제 상황</h3>
+<ul>
+<li>CloudFront 도메인으로 접속 시: <code>502 Bad Gateway</code> 에러 발생</li>
+</ul>
+<h3 id="디버깅-전략">디버깅 전략</h3>
+<p>보통 <code>502 Bad Gateway</code>는 게이트웨이(CloudFront)가 뒷단(Origin)으로부터 유효한 응답을 받지 못했다는 뜻입니다. 이론적으로 백엔드가 아예 죽었으면 <code>503 Service Unavailable</code>이 떠야 합니다.</p>
+<p><strong>하지만 에러 코드만 보고 “백엔드는 절대 아닐 거야”라고 단정 짓는 것은 위험하다고 판단했습니다.</strong></p>
+<p>CloudFront는 Origin과 연결 과정에서 발생하는 다양한 문제 (<strong>연결 실패, TLS handshake 실패, timeout  등</strong>)뿐만 아니라, 백엔드가 비정상적으로 종료되거나 연결을 끊어버려도 <code>502</code>가 뜰 수도 있기 때문입니다.</p>
+<p>무엇보다 복잡하게 인프라 설정을 파헤치기 전에, <strong>‘딸깍’으로</strong> <strong>확인하기 쉬운 ‘백엔드 서버 생존’부터 확실하게 검증하여 변수를 하나씩 지워나가는 소거 전략</strong>이 좋을 것이라 판단했습니다</p>
+<h3 id="디버깅-과정">디버깅 과정</h3>
+<ul>
+<li><strong>가설 1:</strong> 백엔드(Spring Boot)가 죽었나?
+<ul>
+<li><strong>검증:</strong> ALB DNS(<code>example-lb-xxxxxxx.ap-northeast-2.elb.amazonaws.com</code>)로 직접 접속 시도</li>
+<li><strong>결과:</strong> <strong>200 OK (정상 화면 뜸)</strong></li>
+<li><strong>판단:</strong> ECS, Docker, Spring Boot, Target Group, ALB까지는 <strong>모두 정상이다.</strong> (애플리케이션 문제는 아님)</li>
+</ul>
+</li>
+<li><strong>가설 2:</strong> CloudFront 자체에 문제가 있나?
+<ul>
+<li><strong>검증:</strong> CloudFront를 통해 배포된 S3 정적 파일(<code>/static/test.png</code>) 접속 시도</li>
+<li><strong>결과:</strong> <strong>200 OK (이미지 잘 뜸)</strong></li>
+<li><strong>판단:</strong> CloudFront 서버 자체, DNS 연결, ACM 인증서는 <strong>정상이다.</strong></li>
+</ul>
+</li>
+<li><strong>결론:</strong>
+<ul>
+<li>양쪽 끝단은 모두 정상이다</li>
+<li><strong>CloudFront와 ALB 사이의 연결 구간에 문제가 있다</strong></li>
+</ul>
+</li>
+</ul>
+<h2 id="3-핵심-원인">3. 핵심 원인</h2>
+<p>앞선 소거법을 통해 양쪽 끝단(CloudFront, Backend)은 정상임을 확인했습니다. 남은 가능성은 <strong>CloudFront와 ALB 사이의 통신 링크</strong>, <strong>HTTPS 연결 과정(TLS Handshake)</strong>라고 생각했습니다</p>
+<p>이를 눈으로 확인하기 위해 네트워크 디버깅을 시작했습니다.</p>
+<h3 id="3-1-도구-선택-및-검증-전략">3-1. 도구 선택 및 검증 전략</h3>
+<p>웹 브라우저나 <code>curl</code> 은 핸드셰이크 과정을 구체적으로 보여주지 않기에 이번 문제를 디버깅하는데 적합하지 않다고 생각하여 <strong>“TCP 3handshake 결과와 TLS 핸드셰이크 과정”</strong>을 보여주는 <code>openssl</code> 을 사용하여 CloudFront 입장에서 ALB에 접속을 시도해보았습니다</p>
+<ul>
+<li><strong>테스트 대상:</strong> ALB DNS 주소 (<code>example-lb-xxxxxxx.ap-northeast-2.elb.amazonaws.com</code>)</li>
+<li><strong>검증 포인트:</strong> TCP handshake가 정상 완료인지, ALB가 어떤 인증서를 내미는지, 그리고 그 인증서가 유효한지 확인</li>
+</ul>
+<h3 id="3-2-openssl을-통한-디버깅">3-2. OpenSSL을 통한 디버깅</h3>
+<p>CloudFront는 Origin에 접속할 때 기본적으로 Origin의 도메인 주소를 Host로 사용합니다. 이 상황을 재현하기 위해 ALB의 DNS 주소로 <code>openssl</code> 요청을 보냈습니다.
+<img src="/Archive/images/posts/cloudfront-502-ssl-offloading/03.png" alt=""></p>
+<p>명령어를 실행하자 <strong>결정적인 단서</strong>를 발견할 수 있었습니다</p>
+<pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="bash"><code><span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">[root@DESKTOP ecs]# openssl s_client -connect example-lb-xxxxxxx.ap-northeast-2.elb.amazonaws.com:</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">443</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -showcerts</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Connecting</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> to</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 3.38.81.6</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">CONNECTED(00000003</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">) </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&#x3C;</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">- [TCP 3-Way Handshake 성공]</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">...</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">depth</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">0</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> CN</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">api.example.com</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> &#x3C;- [문제 발견]</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">verify</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> return:1</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">...</span></span></code></pre>
+<h3 id="3-3-로그-분석-및-원인-확정-sni-불일치">3-3. 로그 분석 및 원인 확정: SNI 불일치</h3>
+<p>로그를 분석해 보니 <strong>CloudFront가 요청한 주소와 ALB가 제시한 신분증이 달랐습니다.</strong></p>
+<ol>
+<li><strong>CloudFront (Client Hello):</strong> “나는 <code>example-lb-xxxx...amazonaws.com</code>에 접속하고 싶어.” (SNI 전송)</li>
+<li><strong>ALB (Server Hello):</strong> “그래? 내 신분증(인증서)은 <code>api.example.com</code>이야.” (ACM 인증서 제시)</li>
+<li><strong>결과:</strong> <strong>Host Name Mismatch (신원 불일치)</strong></li>
+</ol>
+<p><code>openssl</code> 로그의 <code>CONNECTED</code> 메시지를 통해 TCP 연결은 정상이었으나, 그 이후 <strong>TLS 핸드셰이크 단계에서 인증서 도메인이 일치하지 않아</strong> CloudFront가 연결을 신뢰할 수 없다고 판단하고 502 에러를 반환한 것입니다.</p>
+<p><strong>[설정 원인]</strong>
+이 문제는 제가 “내가 보안 전문가는 아니지만 보안은 다다익선이지”이라는 생각으로 CloudFront 오리진 요청을 HTTPS (<code>https-only</code>)로 설정했기 때문에 발생했습니다.</p>
+<p><strong>Terraform</strong></p>
+<pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="hcl"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">resource</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> "aws_cloudfront_distribution"</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> "cdn"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">	...</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  origin</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    domain_name</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> var</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">alb_dns_name</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    origin_id</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">   =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "ALB-Origin"</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    custom_origin_config</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">      http_port</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">              =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 80</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">      https_port</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">             =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 443</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">      origin_protocol_policy</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "https-only"</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> &#x3C;---</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [문제 원인]</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">      origin_ssl_protocols</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">   =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"TLSv1.2"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">]</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    }</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  }</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span></code></pre>
+<p>CloudFront는 ALB의 DNS 주소를 부르는데, ALB는 커스텀 도메인용 인증서만 가지고 있으니 서로 대화가 통하지 않았던 것입니다. 이를 해결하려면 ALB에 기본 DNS용 인증서를 추가하거나 호스트 헤더를 변조해야 하는데, 이는 복잡도를 불필요하게 높이는 방식이었습니다.</p>
+<h2 id="4-해결책">4. 해결책</h2>
+<p>502 에러(SNI 불일치)를 해결하기 위해 저는 3가지 방법을 두고 고민했습니다. 단순히 에러를 없애는 것을 넘어, <strong>운영 효율성</strong>과 <strong>성능</strong>까지 생각한 아키텍처를 찾고자 했습니다.</p>
+<h3 id="4-1-기술적-대안-비교">4-1. 기술적 대안 비교</h3>
+<p><strong>A. SSL Offloading (선택안)</strong></p>
+<ul>
+<li><strong>설명:</strong> CloudFront와 ALB 사이를 HTTP(80) 평문으로 통신하여 암호화 부하를 줄임</li>
+<li><strong>장점:</strong> TLS 핸드셰이크 제거로 <strong>Latency 약 67% 개선</strong>, 인증서 관리 불필요</li>
+<li><strong>Risk:</strong> 구간 평문 전송 ➔ <strong>Security Group, Prefix List 격리</strong>로 보안 보완 가능</li>
+</ul>
+<p><strong>B. HTTPS (정석 보안)</strong></p>
+<ul>
+<li><strong>설명:</strong> Origin용 서브도메인을 별도 생성하여 전 구간 HTTPS 통신 유지</li>
+<li><strong>장점:</strong> 높은 수준의 보안 컴플라이언스 준수</li>
+<li><strong>Risk:</strong> TLS Handshake 오버헤드로 인한 성능 저하, 추가적인 도메인/인증서 관리 비용</li>
+</ul>
+<p><strong>C. Host Header 변조 (우회책)</strong></p>
+<ul>
+<li><strong>설명:</strong> CloudFront에서 전달하는 Host 헤더를 실제 도메인으로 강제 치환</li>
+<li><strong>장점:</strong> 인프라 설정 변경 없이 즉시 적용 가능</li>
+<li><strong>Risk:</strong> 리다이렉트 문제, 하드코딩으로 인한 확장성 문제, 쿠키 문제</li>
+</ul>
+<p><strong>[의사결정 근거]</strong></p>
+<ul>
+<li><strong>옵션 C</strong>는 사이드 이펙트 위험이 커서 배제했습니다.</li>
+<li><strong>옵션 B</strong>가 정석적인 보안 방식이지만, 현재 프로젝트는 금융/의료 수준의 컴플라이언스가 요구되지 않았기에 성능 향상을 위해 선택하지 않았습니다</li>
+<li>따라서 <strong>관리 복잡도를 낮추고 성능 이점</strong>을 갖는 <strong>SSL Offloading</strong>를 선택했습니다</li>
+</ul>
+<h3 id="4-2-해결책-ssl-offloading-적용">4-2. 해결책: SSL Offloading 적용</h3>
+<p>SSL Offloading은 CloudFront가 암호화된 트래픽을 복호화한 뒤, <strong>AWS 내부망을 통해 ALB에게 HTTP로 전달</strong>하는 방식입니다.</p>
+<ul>
+<li><strong>해결 핵심:</strong> HTTP 통신은 <strong>TLS 핸드셰이크(인증서 검증) 과정 자체가 생략</strong>되므로, 앞서 발생했던 SNI 불일치 문제를 근본적으로 회피할 수 있습니다.
+<img src="/Archive/images/posts/cloudfront-502-ssl-offloading/origin-protocol.png" alt="CloudFront에서 ALB로 가는 구간을 HTTPS에서 HTTP로 바꾼 전과 후"></li>
+</ul>
+<h3 id="4-3-성능-검증-진짜-http가-더-빠를까">4-3. 성능 검증: 진짜 HTTP가 더 빠를까?</h3>
+<p>해결책을 고민하는 과정에서 “HTTP가 HTTPS랑 성능 차이가 유의미한 정돈가?”라는 의문이 들었습니다.</p>
+<p>이를 검증하기 위해 <strong>실제 CloudFront 통신 환경과 유사한 AWS 내부망(CloudShell)</strong>에서 테스트를 하였습니다”</p>
+<blockquote>
+<p><strong>CloudShell을 쓴 이유</strong>
+로컬 환경에서는 ISP의 네트워크 지터로 인해 정확한 Origin Latency를 측정하기 어려웠습니다 따라서 AWS Global Backbone을 타는 CloudShell 환경에서 테스트하여 신뢰도를 높였습니다</p>
+</blockquote>
+<p><strong>[테스트 결과]</strong>
+<img src="/Archive/images/posts/cloudfront-502-ssl-offloading/05.png" alt=""></p>
+<ul>
+<li><strong>테스트 조건:</strong> 동일한 ALB에 대해 <code>HTTPS(TLS 1.2)</code> vs <code>HTTP(1.1)</code> 요청 100회 수행</li>
+<li><strong>HTTPS (Before):</strong> 평균 0.0157 sec</li>
+<li><strong>HTTP (After):</strong> 평균 0.0051 sec</li>
+<li><strong>결과:</strong> <strong>Latency 약 67% 개선 (3배 속도 향상)</strong></li>
+</ul>
+<p>테스트 데이터를 통해 <strong>SSL Offloading이 단순히 에러 해결책일 뿐만 아니라, 서비스 응답 속도를 평균 15.7ms → 5.1ms로 성능을 약 67% 높여주는 최적화 기법</strong>임을 확인하고 코드에 적용했습니다</p>
+<p>※ 본 테스트는 동일 ALB에 대한 HTTP/HTTPS 직접 요청 비교이며, 실제 CloudFront-Origin 통신에서는 연결을 재사용할 수 있으므로 이 차이가 모든 요청에 동일하게 적용되는 것은 아닙니다.</p>
+<p><strong>Terraform 코드수정</strong></p>
+<pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="bash"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">resource</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "aws_cloudfront_distribution"</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "cdn"</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> {</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">	...</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  origin</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    domain_name</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> var.alb_dns_name</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    origin_id</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">   =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "ALB-Origin"</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    custom_origin_config</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">      http_port</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">              =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 80</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">      https_port</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">             =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 443</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">      origin_protocol_policy</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "http-only"</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"> # https-only -> http-only </span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">      origin_ssl_protocols</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">   =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"TLSv1.2"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">]</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    }</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  }</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span></code></pre>
+<p><strong>이 설정을 적용하자마자 502 에러가 사라지고 서비스가 정상적으로 동작했습니다</strong>
+<img src="/Archive/images/posts/cloudfront-502-ssl-offloading/06.png" alt=""></p>
+<h2 id="5-보안">5. 보안</h2>
+<p>“Cloudfront &#x3C;-> ALB 구간이 평문으로 전송돼서 중간에 누가 패킷을 스니핑할 수 있지않을까?”</p>
+<p>아키텍처를 변경하면서 가장 크게 고민했던 부분은 <strong>패킷 스니핑</strong>에 대한 걱정이였습니다</p>
+<p>하지만 AWS 백서를 찾아보며 계층별 보안 메커니즘을 통해 다음과 같은 걱정을 완화 할 수 있었습니다</p>
+<ul>
+<li><strong>물리적 전송 보안:</strong> CloudFront와 리전 데이터 센터를 잇는 물리적 링크는 AWS가 직접 관리하며, AWS는 AWS 글로벌 네트워크에서 리전 간 전송 트래픽이 물리 계층에서 자동 암호화됩니다. 이를 통해 전송 구간에서의 하드웨어 레벨 도청 위협을 차단합니다.</li>
+</ul>
+<blockquote>
+<p><a href="https://docs.aws.amazon.com/whitepapers/latest/logical-separation/encrypting-data-at-rest-and--in-transit.html">https://docs.aws.amazon.com/whitepapers/latest/logical-separation/encrypting-data-at-rest-and--in-transit.html</a></p>
+</blockquote>
+<ul>
+<li><strong>논리적 테넌트 격리:</strong> AWS 백서에서는 VPC 네트워크에서 패킷 흐름이 규칙에 따라 검증되어 전달되고, ARP 스푸핑은 매우 가능성이 낮으며, promiscuous mode로도 고객 OS 트래픽 외 노출이 제한된다라고 합니다 따라서 다른 테넌트가 네트워크 중간에서 트래픽을 엿보는 공격은 현실적으로 매우 어렵다고 판단했습니다.</li>
+</ul>
+<blockquote>
+<p><a href="https://docs.aws.amazon.com/whitepapers/latest/logical-separation/vpc-and-accompanying-features.html">https://docs.aws.amazon.com/whitepapers/latest/logical-separation/vpc-and-accompanying-features.html</a></p>
+</blockquote>
+<ul>
+<li><strong>진입 구간 통제:</strong> <strong>AWS Managed Prefix List</strong>를 활용해 보안 그룹에서 오직 CloudFront의 IP 대역만 허용함으로써, 외부의 직접적인 HTTP 접근을 원천 봉쇄했습니다</li>
+</ul>
+<p><strong>결론적으로,</strong> 위 통제와 AWS 문서 근거를 바탕으로 리스크를 완화하면서도, TLS 핸드셰이크 제거로 응답 속도를 67% 개선하는 구성이 현재 프로젝트의 목표(관리 복잡도↓, 성능↑)에 더 적합하다고 판단하였습니다</p>
+<h3 id="aws-managed-prefix-list-활용">AWS Managed Prefix List 활용</h3>
+<p>ALB가 HTTP(80) 포트를 열어두더라도, <strong>아무나 접속할 수 없도록</strong> 보안 그룹에서 <code>0.0.0.0/0</code>(전체 허용)을 제거하고, <strong>오직 CloudFront의 IP 대역에서 오는 트래픽만 허용</strong>하도록 설정했습니다. AWS는 이를 위해 <code>Managed Prefix List</code>를 활용했습니다</p>
+<p><strong>Terraform 적용 코드</strong></p>
+<pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="hcl"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 1. AWS가 관리하는 CloudFront IP 리스트 데이터 가져오기</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">data</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> "aws_ec2_managed_prefix_list"</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> "cloudfront"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  name</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "com.amazonaws.global.cloudfront.origin-facing"</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 2. ALB 보안 그룹에 적용</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">resource</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> "aws_security_group"</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> "alb_sg"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">  ...</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  ingress</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    from_port</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 80</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    to_port</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">   =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 80</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    protocol</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">  =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "tcp"</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">    # 삭제: cidr_blocks = ["0.0.0.0/0"] </span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">    # 추가: 오직 CloudFront IP만 통과 가능</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    prefix_list_ids</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [data</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">aws_ec2_managed_prefix_list</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">cloudfront</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">id]</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  }</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span></code></pre>
+<h2 id="6-운영-관점">6. <strong>운영 관점</strong></h2>
+<p>문제를 해결하고 난 후 운영 관점에서 <strong>재발(휴먼에러)방지</strong>를 위해 T<strong>erraform에 주석</strong>을 추가하였습니다 구축 과정에서 발생한 문제라 모니터링에 대한 필요성을 크게 느끼지 못했지만 다른 <strong><code>5xx error</code></strong> 의 빠른 조치에 도움이 되기에 <del>겸사겸사</del>  <strong>모니터링 설정을 추가</strong>하였습니다</p>
+<ul>
+<li>Terraform 주석 작성:
+<ul>
+<li>휴먼에러 방지로 인해 https가 아닌 http를 쓰는 이유를 코드에 주석 작성
+<img src="/Archive/images/posts/cloudfront-502-ssl-offloading/07.png" alt=""></li>
+</ul>
+</li>
+<li>CloudWatch Alarm 설정<strong>:</strong>
+<ul>
+<li>Metric: <code>CloudFront > 5xxErrorRate</code></li>
+</ul>
+</li>
+</ul>
+<h2 id="7-결론-및-회고">7. 결론 및 회고</h2>
+<p>단순히 502 에러를 고치는 과정이었지만, 이를 통해 <strong>SSL Offloading</strong>의 실질적인 가치(성능 67% 개선)과 <strong>계층적 보안</strong>의 중요성을 배웠습니다</p>
+<ol>
+<li>
+<p><strong>무조건적인 보안(HTTPS)이 꼭 정답은 아니다</strong></p>
+<p>처음에는 “보안은 다다익선”이라는 생각으로 내부 통신까지 HTTPS를 고집했습니다. 하지만 이는 불필요한 인증서 관리 비용과 인증서 불일치로 인한 설정 복잡도만 높였습니다.
+구간별 특성에 맞춰 <strong>적절한 프로토콜(HTTP, HTTPS)을 선택하는 것</strong>이 성능과 유지보수성, 그리고 시스템의 안정성을 모두 잡는 방법임을 배웠습니다.</p>
+</li>
+<li>
+<p><strong>보안은 아키텍처와 함께 완성된다</strong></p>
+<p>프로토콜 암호화도 중요하지만 Security Group과 Prefix List를 활용한 <strong>네트워크 격리</strong>가 더 좋은 결과를 가져올 수 있다라는 걸 깨달았습니다</p>
+</li>
+<li>
+<p><strong>IaC는 편리하고 강력하다</strong></p>
+<p>Terraform을 사용한덕분에 AWS가 관리하는 CloudFront IP 대역이 변경되도 코드가 알아서 최신 정보를 가져오고(<code>data source</code>) 적용해주고 모든 걸 코드로 관리함으로써 인프라 상태를 한 눈에 파악할 수 있다는 점과 휴먼 에러를 방지한다는 점이 IaC를 써야하는 이유임을 다시 한 번 느낀 거 같습니다</p>
+</li>
+</ol>
+<hr> </div> </div>  <div class="after-links" data-astro-cid-76myfbon> <a class="post-link" href="/Archive/blog/" data-astro-cid-76myfbon>글 목록</a> <a class="post-link" href="/Archive/PORTFOLIO/" data-astro-cid-76myfbon>포트폴리오</a> </div> </article> <aside class="toc" aria-label="목차" data-astro-cid-76myfbon> <p class="toc-title" data-astro-cid-76myfbon>목차</p> <ul data-astro-cid-76myfbon> <li class="d2" data-astro-cid-76myfbon> <a href="#1-배경" data-slug="1-배경" data-astro-cid-76myfbon> 1. 배경 </a> </li><li class="d2" data-astro-cid-76myfbon> <a href="#2-문제-상황-및-디버깅-전략" data-slug="2-문제-상황-및-디버깅-전략" data-astro-cid-76myfbon> 2. 문제 상황 및 디버깅 전략 </a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#문제-상황" data-slug="문제-상황" data-astro-cid-76myfbon> 문제 상황 </a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#디버깅-전략" data-slug="디버깅-전략" data-astro-cid-76myfbon> 디버깅 전략 </a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#디버깅-과정" data-slug="디버깅-과정" data-astro-cid-76myfbon> 디버깅 과정 </a> </li><li class="d2" data-astro-cid-76myfbon> <a href="#3-핵심-원인" data-slug="3-핵심-원인" data-astro-cid-76myfbon> 3. 핵심 원인 </a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#3-1-도구-선택-및-검증-전략" data-slug="3-1-도구-선택-및-검증-전략" data-astro-cid-76myfbon> 3-1. 도구 선택 및 검증 전략 </a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#3-2-openssl을-통한-디버깅" data-slug="3-2-openssl을-통한-디버깅" data-astro-cid-76myfbon> 3-2. OpenSSL을 통한 디버깅 </a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#3-3-로그-분석-및-원인-확정-sni-불일치" data-slug="3-3-로그-분석-및-원인-확정-sni-불일치" data-astro-cid-76myfbon> 3-3. 로그 분석 및 원인 확정: SNI 불일치 </a> </li><li class="d2" data-astro-cid-76myfbon> <a href="#4-해결책" data-slug="4-해결책" data-astro-cid-76myfbon> 4. 해결책 </a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#4-1-기술적-대안-비교" data-slug="4-1-기술적-대안-비교" data-astro-cid-76myfbon> 4-1. 기술적 대안 비교 </a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#4-2-해결책-ssl-offloading-적용" data-slug="4-2-해결책-ssl-offloading-적용" data-astro-cid-76myfbon> 4-2. 해결책: SSL Offloading 적용 </a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#4-3-성능-검증-진짜-http가-더-빠를까" data-slug="4-3-성능-검증-진짜-http가-더-빠를까" data-astro-cid-76myfbon> 4-3. 성능 검증: 진짜 HTTP가 더 빠를까? </a> </li><li class="d2" data-astro-cid-76myfbon> <a href="#5-보안" data-slug="5-보안" data-astro-cid-76myfbon> 5. 보안 </a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#aws-managed-prefix-list-활용" data-slug="aws-managed-prefix-list-활용" data-astro-cid-76myfbon> AWS Managed Prefix List 활용 </a> </li><li class="d2" data-astro-cid-76myfbon> <a href="#6-운영-관점" data-slug="6-운영-관점" data-astro-cid-76myfbon> 6. 운영 관점 </a> </li><li class="d2" data-astro-cid-76myfbon> <a href="#7-결론-및-회고" data-slug="7-결론-및-회고" data-astro-cid-76myfbon> 7. 결론 및 회고 </a> </li> </ul> </aside> </div>  </main> <footer class="site-footer"> <div class="wrap footer-row wide"> <span>© 2026 윤정환</span> <a href="mailto:yuntyu01@gmail.com">yuntyu01@gmail.com</a> <a href="/Archive/rss.xml">RSS</a> </div> </footer> <script>
+      // 라이트/다크 전환 - 고른 값은 기억, 고르기 전에는 시스템 설정을 따라가고, 다른 탭(포트폴리오 등)과 맞춘다
+      (function () {
+        var KEY = "portfolio-theme", root = document.documentElement, btn = document.getElementById("themeBtn");
+        var mq = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+        function stored() { try { var t = localStorage.getItem(KEY); return t === "light" || t === "dark" ? t : null; } catch (e) { return null; } }
+        function apply(t) {
+          root.setAttribute("data-theme", t);
+          var label = t === "dark" ? "라이트 모드로 전환" : "다크 모드로 전환";
+          btn.setAttribute("aria-label", label); btn.title = label;
+        }
+        apply(root.getAttribute("data-theme") === "dark" ? "dark" : "light");
+        btn.addEventListener("click", function () {
+          var t = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+          try { localStorage.setItem(KEY, t); } catch (e) {}
+          apply(t);
+        });
+        if (mq) {
+          var follow = function (e) { if (!stored()) apply(e.matches ? "dark" : "light"); };
+          if (mq.addEventListener) mq.addEventListener("change", follow); else if (mq.addListener) mq.addListener(follow);
+        }
+        addEventListener("storage", function (e) { if (e.key === KEY) apply(stored() || (mq && mq.matches ? "dark" : "light")); });
+      })();
+    </script> </body> </html> <script type="module">const n=document.querySelector(".post-tree"),s=n?.querySelector("h1"),r=()=>{if(!n||!s)return;const e=parseFloat(getComputedStyle(s).lineHeight)||s.offsetHeight;n.style.setProperty("--rail-top",`${s.offsetTop+e/2}px`)};r();addEventListener("load",r);addEventListener("resize",r);const l=new Map;document.querySelectorAll(".toc a[data-slug]").forEach(e=>l.set(e.dataset.slug,e));if(l.size){const e=[...l.keys()].map(t=>document.getElementById(t)).filter(Boolean),a=()=>{let t=e[0];for(const o of e)o.getBoundingClientRect().top<100&&(t=o);l.forEach((o,c)=>o.classList.toggle("on",c===t?.id))};addEventListener("scroll",a,{passive:!0}),a()}</script> 

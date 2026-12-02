@@ -1,0 +1,531 @@
+<!DOCTYPE html><html lang="ko"> <head><meta charset="utf-8"><!-- 테마는 화면을 그리기 전에 정한다 (깜빡임 방지) - 직접 고른 값 > 시스템 설정.
+         저장 키는 포트폴리오와 같다 (같은 주소라 한쪽에서 바꾸면 다른 쪽도 따라감) --><script>
+      (function () {
+        var t;
+        try { t = localStorage.getItem("portfolio-theme"); } catch (e) {}
+        if (t !== "light" && t !== "dark") t = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        document.documentElement.setAttribute("data-theme", t);
+      })();
+    </script><meta name="viewport" content="width=device-width, initial-scale=1"><title>200을 받은 로그는 반드시 쌓인다 - 인게임 로그 파이프라인 설계와 크래시 검증 · 윤정환</title><meta name="description" content="Kafka로 받은 게임 로그를 JSONL로 쌓는 파이프라인입니다. consumer와 api를 SIGKILL로 죽여도 200을 받은 로그는 미적재 0건이었습니다."><link rel="canonical" href="https://yuntyu01.github.io/Archive/blog/ingame-log-pipeline/"><meta property="og:title" content="200을 받은 로그는 반드시 쌓인다 - 인게임 로그 파이프라인 설계와 크래시 검증"><meta property="og:description" content="Kafka로 받은 게임 로그를 JSONL로 쌓는 파이프라인입니다. consumer와 api를 SIGKILL로 죽여도 200을 받은 로그는 미적재 0건이었습니다."><meta property="og:type" content="article"><meta property="og:url" content="https://yuntyu01.github.io/Archive/blog/ingame-log-pipeline/"><link rel="alternate" type="application/rss+xml" title="윤정환" href="/Archive/rss.xml"><link rel="icon" href="/Archive/favicon.png" type="image/png"><link rel="apple-touch-icon" href="/Archive/apple-touch-icon.png"><link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css"><link rel="stylesheet" href="/Archive/_astro/_slug_.CgW43MnL.css">
+<link rel="stylesheet" href="/Archive/_astro/_slug_.CvKKN782.css"></head> <body> <header class="wrap sitenav wide"> <a class="brand" href="/Archive/">ARCHIVE</a> <nav class="sitelinks" aria-label="사이트"> <a href="/Archive/PORTFOLIO/">PORTFOLIO</a> <a href="/Archive/blog/" aria-current="page">BLOG</a> <button class="theme-btn" id="themeBtn" type="button" aria-label="다크 모드로 전환" title="다크 모드로 전환"> <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z"></path></svg> <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"></circle><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"></path></svg> </button> </nav> </header> <main class="wrap wide">  <div class="layout" data-astro-cid-76myfbon> <article data-astro-cid-76myfbon> <!-- 깃 트리: 글 제목 ● (검정) → 큰 절(1. 2. …) ○ (회색 고리), 작은 절(2.1 …)은 원 없이. 포폴의 프로젝트 ● · 사례 ○ 와 같은 규칙 --> <div class="post-tree" data-astro-cid-76myfbon> <header class="post-head" data-astro-cid-76myfbon>   <h1 data-astro-cid-76myfbon>200을 받은 로그는 반드시 쌓인다 - 인게임 로그 파이프라인 설계와 크래시 검증</h1> <p class="meta" data-astro-cid-76myfbon> <time datetime="2026-07-31T00:00:00.000Z" data-astro-cid-76myfbon>2026.07.31</time>  <span data-astro-cid-76myfbon>20분 분량</span>  </p> <div class="tags" data-astro-cid-76myfbon> <span class="tag" data-astro-cid-76myfbon>Kafka</span><span class="tag" data-astro-cid-76myfbon>Docker Compose</span><span class="tag" data-astro-cid-76myfbon>Log Pipeline</span><span class="tag" data-astro-cid-76myfbon>AWS</span> </div> </header> <details class="toc-inline" data-astro-cid-76myfbon> <summary data-astro-cid-76myfbon>목차</summary> <ul data-astro-cid-76myfbon> <li class="d2" data-astro-cid-76myfbon> <a href="#0-가정한-문제" data-astro-cid-76myfbon>0. 가정한 문제</a> </li><li class="d2" data-astro-cid-76myfbon> <a href="#1-구조-선택" data-astro-cid-76myfbon>1. 구조 선택</a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#1-1-문제-정의와-계약" data-astro-cid-76myfbon>1-1. 문제 정의와 계약</a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#1-2-세-후보의-층위" data-astro-cid-76myfbon>1-2. 세 후보의 층위</a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#1-3-수집-층에-큐를-둔-이유" data-astro-cid-76myfbon>1-3. 수집 층에 큐를 둔 이유</a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#1-4-브로커-비교와-kafka-선택" data-astro-cid-76myfbon>1-4. 브로커 비교와 Kafka 선택</a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#1-5-적재-층에-파일을-둔-이유" data-astro-cid-76myfbon>1-5. 적재 층에 파일을 둔 이유</a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#1-6-최종-구조" data-astro-cid-76myfbon>1-6. 최종 구조</a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#1-7-설계-결정" data-astro-cid-76myfbon>1-7. 설계 결정</a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#1-8-비용과-운영-부담" data-astro-cid-76myfbon>1-8. 비용과 운영 부담</a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#1-9-한계와-프로덕션-전환" data-astro-cid-76myfbon>1-9. 한계와 프로덕션 전환</a> </li><li class="d2" data-astro-cid-76myfbon> <a href="#2-띄우고-관측하기" data-astro-cid-76myfbon>2. 띄우고 관측하기</a> </li><li class="d2" data-astro-cid-76myfbon> <a href="#3-검증-결과" data-astro-cid-76myfbon>3. 검증 결과</a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#v-2-기능-왕복" data-astro-cid-76myfbon>V-2. 기능 왕복</a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#v-3-지속-유입-처리" data-astro-cid-76myfbon>V-3. 지속 유입 처리</a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#v-4-consumer-sigkill" data-astro-cid-76myfbon>V-4. consumer SIGKILL</a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#v-4-api-sigkill" data-astro-cid-76myfbon>V-4′. api SIGKILL</a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#v-5-장애-격리" data-astro-cid-76myfbon>V-5. 장애 격리</a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#v-6-자원-사용량" data-astro-cid-76myfbon>V-6. 자원 사용량</a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#기동-직후-수신-실패-92건" data-astro-cid-76myfbon>기동 직후 수신 실패 92건</a> </li><li class="d2" data-astro-cid-76myfbon> <a href="#4-aws로-옮긴다면" data-astro-cid-76myfbon>4. AWS로 옮긴다면</a> </li> </ul> </details> <div class="prose" data-astro-cid-76myfbon> <blockquote>
+<p><strong>요약</strong></p>
+<ul>
+<li>게임 클라이언트 로그가 초당 수만 건씩 계속 들어오는 상황을 가정하고 수집과 적재 파이프라인을 만들었다.</li>
+<li>파일, 큐, DB는 같은 층의 선택지가 아니어서 수집에는 큐(Kafka)를, 적재에는 파일(JSONL)을 썼다.</li>
+<li>200을 반환한 로그는 반드시 적재된다는 것을 계약으로 정하고, consumer와 api를 SIGKILL로 종료하는 실험을 포함한 모든 시나리오에서 미적재 0건을 확인했다.</li>
+<li><code>docker compose up -d --build --wait</code> 한 줄로 뜬다. 첫 기동(빌드 포함)은 19.3초, 부하 중 전체 메모리는 407MB였다.</li>
+</ul>
+</blockquote>
+<h2 id="0-가정한-문제">0. 가정한 문제</h2>
+<p>게임 클라이언트가 보내는 로그(유저 행동, 재화 소비, 시스템 에러)를 받아 쌓는 서버를 만든다고 가정했다.</p>
+<ul>
+<li>로그는 초당 수만 건이 끊임없이 들어온다.</li>
+<li>받은 로그는 유실 없이 쌓여야 하고, 유저별로 찾아볼 수 있어야 한다.</li>
+<li>컨테이너를 재시작해도 쌓인 로그는 남아 있어야 한다.</li>
+<li>다른 사람 노트북에서도 <code>docker compose</code> 명령 한 줄로 떠야 한다.</li>
+</ul>
+<p>받는 방법의 후보는 파일에 바로 쓰기, 큐에 넣기, DB에 넣기 세 가지다.</p>
+<p><img src="/Archive/images/posts/ingame-log-pipeline/pipeline.png" alt="파이프라인 구조도"></p>
+<hr>
+<h2 id="1-구조-선택">1. 구조 선택</h2>
+<h3 id="1-1-문제-정의와-계약">1-1. 문제 정의와 계약</h3>
+<p>초당 수만 건이 계속 들어온다는 전제에서 핵심은 소비 속도가 유입 속도를 따라잡는지다. 소비가 조금이라도 느리면 처리하지 못한 양이 매초 쌓이고, 결국 시스템이 버티지 못한다.</p>
+<p>유실이 없다는 것은 그대로는 검증하기 어렵다. 네트워크에서 끊긴 요청은 서버가 존재조차 알 수 없기 때문이다. 그래서 책임 범위를 API가 200을 반환한 시점부터로 정하고, 200을 반환한 로그는 반드시 적재된다는 것을 계약으로 삼았다. 검증은 200 응답 수와 적재 건수를 비교하는 방식으로 한다.</p>
+<p>단일 노트북에서는 초당 수만 건을 재현할 수 없다. 그래서 낮은 배율에서 구조적 속성(수집과 적재 경로의 분리, 소비가 유입을 따라잡는지)을 실측하고, 실제 규모는 파티션과 컨슈머를 늘리는 확장 방식으로 설명한다.</p>
+<h3 id="1-2-세-후보의-층위">1-2. 세 후보의 층위</h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>역할</th>
+<th>층위</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>큐</td>
+<td>트래픽을 받아 완충</td>
+<td>수집</td>
+</tr>
+<tr>
+<td>파일</td>
+<td>받은 데이터를 보관</td>
+<td>적재</td>
+</tr>
+<tr>
+<td>DB</td>
+<td>받은 데이터를 보관하고 질의</td>
+<td>적재</td>
+</tr>
+</tbody>
+</table>
+<p>큐는 데이터의 종착지가 될 수 없다. retention이 지나면 데이터가 사라지므로, 큐를 쓰는 어떤 설계든 적재 단계가 따로 필요하다. 그래서 셋 중 하나를 고르기보다 각 층에 맞는 것을 고르는 방향으로 검토했다.</p>
+<h3 id="1-3-수집-층에-큐를-둔-이유">1-3. 수집 층에 큐를 둔 이유</h3>
+<p>큐 없이 수집하면 API가 적재까지 맡게 되고, 적재 속도가 곧 수집 속도의 상한이 된다.</p>
+<ul>
+<li>DB에 바로 쓰는 경우: 수신이 DB와 동기로 묶여 DB 장애가 그대로 수신 장애가 된다. 처리량도 맞지 않는다. 커밋마다 fsync가 일어나고 커넥션 풀 경합이 생겨서, 초당 수만 건을 요청마다 동기 INSERT로 받기는 어렵다.</li>
+<li>파일에 바로 쓰는 경우: 부하 때문에 API를 수평 확장하면 로그가 인스턴스마다 다른 파일로 흩어져 수집 문제가 다시 생긴다.</li>
+</ul>
+<p>두 방식 모두 규모가 커지면 결국 어딘가에 버퍼가 생긴다. 배치 INSERT는 프로세스 안에 메모리 큐를 두고, fluentd나 vector 같은 도구는 호스트에 에이전트 버퍼를 둔다. 그래서 따져야 할 것은 어차피 필요한 버퍼를 어디에 둘지였다. 유저별 순서, 재처리, 다중 소비는 프로세스마다 따로 있는 버퍼로는 얻을 수 없고 여럿이 함께 읽는 로그가 있어야 가능하므로, 버퍼를 생산자와 장애가 분리된 전용 계층인 브로커로 뺐다.</p>
+<h3 id="1-4-브로커-비교와-kafka-선택">1-4. 브로커 비교와 Kafka 선택</h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Redis Streams</th>
+<th>RabbitMQ</th>
+<th>Kafka</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>모델</td>
+<td>인메모리 로그</td>
+<td>메시지 브로커 (소비하면 삭제)</td>
+<td>분산 로그 (소비해도 보존)</td>
+</tr>
+<tr>
+<td>내구성</td>
+<td>AOF everysec이면 최대 1초 유실 구간</td>
+<td>영속 큐</td>
+<td>디스크 로그와 복제</td>
+</tr>
+<tr>
+<td>순서</td>
+<td>스트림 단위로 직렬</td>
+<td>경쟁 소비 구조에서 깨짐</td>
+<td>파티션(key) 단위로 보장</td>
+</tr>
+<tr>
+<td>재처리(replay)</td>
+<td>RAM에 남은 것만</td>
+<td>기본 모델에는 없음</td>
+<td>retention 안에서 오프셋 되감기</td>
+</tr>
+<tr>
+<td>다중 소비</td>
+<td>consumer group</td>
+<td>fanout으로 물리 복제</td>
+<td>consumer group (각자 진행)</td>
+</tr>
+<tr>
+<td>확장 방법</td>
+<td>단일 스레드가 병목</td>
+<td>큐가 쌓이면 성능 저하</td>
+<td>파티션 수를 설계에서 정함</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Redis Streams를 뺀 이유: 셋 중 Kafka와 가장 비슷하다(append 로그와 consumer group을 차용했다). 하지만 Kafka는 디스크가 본체이고 메모리가 가속 역할인 반면, Redis는 메모리가 본체이고 디스크(AOF)가 백업이다. 그래서 문제가 세 가지 있다. retention이 RAM 용량에 묶여 재처리할 수 있는 범위가 좁다(초당 수만 건에 건당 수백 바이트면 시간당 수십 GB다). AOF everysec 설정에서는 최대 1초의 유실 구간이 남고, 이를 없애면 지연이 크게 늘어난다. 스트림 하나가 단일 스레드라서 키 기준 분산을 애플리케이션에서 직접 샤딩해 구현해야 한다. 트래픽이 초당 수백에서 수천 건이고 이미 Redis를 운영 중이라면 좋은 후보지만, 이번 전제는 그 규모를 넘는다.</li>
+<li>RabbitMQ를 뺀 이유: 기본 모델에서 메시지는 소비되면 삭제된다. 파이프라인 버그를 고친 뒤 다시 처리할 수 없고, 여러 소비자가 경쟁하는 구조에서는 순서가 보장되지 않는다. RabbitMQ가 잘하는 일은 작업 분배와 라우팅이다.</li>
+<li>Kafka를 고른 이유: 로그 수집에 필요한 네 가지인 유저별 순서(partition key), 재처리(retention과 offset reset), 다중 소비(적재와 분석이 각자의 속도로 읽음), 순서를 유지하며 처리량을 늘리는 방법(파티션)을 별도 기능 없이 기본 모델로 모두 충족한다.</li>
+<li>표에 없는 Kafka 호환 구현체들도 모델은 같아서, 차이는 자원 사용량과 지연 정도다. 이 차이는 환경과 버전에 따라 달라 이론만으로 판단하기 어려워서, 생태계와 운영 자료, 관리형 서비스 선택지가 가장 많은 Kafka를 기본으로 했다.</li>
+</ul>
+<h3 id="1-5-적재-층에-파일을-둔-이유">1-5. 적재 층에 파일을 둔 이유</h3>
+<p>원본 로그는 append-only이고 수정이나 삭제가 없다(이미 일어난 이벤트는 나중에 바뀌지 않는다). 적재 층에 필요한 것은 네 가지다.</p>
+<table>
+<thead>
+<tr>
+<th>요구</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>내구성 있는 순차 쓰기</td>
+<td>유실 없이 적재해야 하고, 재시작해도 보존돼야 한다</td>
+</tr>
+<tr>
+<td>저비용 무한 누적</td>
+<td>초당 수만 건이 계속 쌓인다</td>
+</tr>
+<tr>
+<td>스키마 수용</td>
+<td>유저 행동, 재화 소비, 시스템 에러가 함께 들어온다</td>
+</tr>
+<tr>
+<td>후속 분석 접근</td>
+<td>요구사항에 적혀 있지는 않지만 로그를 쌓는 이유다</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>DB(RDB와 NoSQL 모두)를 뺀 이유: 비용은 세 가지가 드는데 얻는 것이 없다. DB의 강점인 인덱스 조회와 부분 갱신이 위 요구에 없기 때문이다. RDB는 게임마다 다른 이벤트 필드 때문에 스키마 관리 부담도 생긴다.
+<ul>
+<li>쓰기 증폭: 1건이 저널, 테이블, 인덱스에 나뉘어 여러 번 쓰인다(문서형 DB의 <code>_id</code> 인덱스는 끌 수도 없다). 파일 append는 순차 쓰기 한 번으로 끝난다.</li>
+<li>상시 운영비: 읽지 않는 시간에도 컴퓨트가 켜져 있어야 하고, 계속 쌓이는 데이터에 비례해 샤딩과 백업 부담이 커진다.</li>
+<li>추출 단계: 분석 도구(Athena, Spark)는 파일을 직접 스캔하므로 결국 파일로 내보내는 단계가 필요하다.</li>
+</ul>
+</li>
+<li>파일(JSONL)을 고른 이유: 스키마가 달라도 그대로 받을 수 있고, 용량 대비 비용이 가장 낮으며, 분석 도구가 직접 읽을 수 있다. 도커 볼륨에 두면 컨테이너를 재시작해도 남는다.</li>
+</ul>
+<h3 id="1-6-최종-구조">1-6. 최종 구조</h3>
+<ul>
+<li>수집: 큐가 트래픽을 받고, 적재 쪽 장애가 API로 번지지 않게 막는다.</li>
+<li>적재: 파일과 볼륨이 append-only 데이터를 적은 비용으로 보관한다.</li>
+<li>조회: 적재 경로는 유저를 구분하지 않는다. 유저별 조회는 적재된 파일을 필터링하는 방식이고, 프로덕션에서는 Athena 같은 도구가 맡는다.</li>
+</ul>
+<h3 id="1-7-설계-결정">1-7. 설계 결정</h3>
+<h4 id="api">API</h4>
+<table>
+<thead>
+<tr>
+<th>결정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ack 후 200 응답 (<code>send_and_wait</code>, <code>acks=all</code>, idempotence)</td>
+<td>전송 확인 없이 응답하면 API가 죽는 순간 200은 나갔지만 브로커에 도달하지 않은 로그가 생긴다(V-4′에서 확인). 처리량은 <code>linger.ms=5</code> 배칭으로 유지했다(p99 33.9ms). <code>acks=all</code>은 RF=1에서는 효과가 없지만, RF=3으로 바꾸면 코드 수정 없이 적용된다</td>
+</tr>
+<tr>
+<td><code>key=user_id</code></td>
+<td>파티션 안에서 유저별 순서를 보장한다. 전역 순서는 요구사항이 아니다</td>
+</tr>
+<tr>
+<td>SIGTERM 시 flush</td>
+<td>정상 종료 때 producer 버퍼에 남은 로그가 유실되지 않게 한다</td>
+</tr>
+</tbody>
+</table>
+<h4 id="kafka">Kafka</h4>
+<table>
+<thead>
+<tr>
+<th>결정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>파티션 3</td>
+<td>병렬 처리 한도를 미리 확보한다. 운영을 시작한 뒤 파티션을 늘리면 key 매핑이 바뀌어 유저별 순서가 끊긴다</td>
+</tr>
+<tr>
+<td>토픽 명시 생성 (kafka-init)</td>
+<td>운영에서는 토픽 자동 생성을 끄는 것이 일반적이다. 파티션 수가 전역 기본값 대신 토픽 정의를 따른다</td>
+</tr>
+<tr>
+<td>JVM 힙 512MB 고정</td>
+<td>다른 사람 노트북에서도 떠야 하므로 상한을 정했다. 부하 중 전체 실사용량은 407MB였다</td>
+</tr>
+</tbody>
+</table>
+<h4 id="consumer">Consumer</h4>
+<table>
+<thead>
+<tr>
+<th>결정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>flush, fsync, 커밋 순서 (at-least-once)</td>
+<td>커밋하기 전에 디스크 기록을 확정한다. flush 전에 커밋하면 커밋은 됐지만 파일에는 없는 로그가 생기고, flush만 하고 커밋하면 데이터가 커널 캐시에 남아 전원이 끊길 때 최대 30초 분량이 같은 상태가 된다. 대신 최대 1배치가 중복될 수 있는데, 중복은 나중에 제거할 수 있지만 유실은 복구할 수 없다 (V-4, V-5 A/B)</td>
+</tr>
+<tr>
+<td>소스 좌표 <code>_src:{파티션,오프셋}</code> 기록</td>
+<td>브로커가 부여한 변하지 않는 고유 좌표를 각 줄에 붙여, consumer 재처리로 생긴 중복을 구별할 수 있게 한다</td>
+</tr>
+<tr>
+<td>JSONL 그대로 적재 (ELT)</td>
+<td>flush 경계를 하나로 유지하고, 쓰는 경로에서 분류 로직을 뺀다. 분류는 읽을 때 한다</td>
+</tr>
+<tr>
+<td>시간 파티셔닝과 part 파일</td>
+<td><code>dt=/hour=</code> 단위로 나눠 파일이 끝없이 커지지 않고, 시간 범위 단위로 읽거나 지울 수 있다. 파일을 컨슈머별로 따로 두어 <code>--scale</code> 때 동시 append 충돌이 없고, 파일 교체는 배치 경계에서만 해서 flush, fsync, 커밋 순서가 깨지지 않는다</td>
+</tr>
+</tbody>
+</table>
+<h4 id="환경-compose">환경 (compose)</h4>
+<table>
+<thead>
+<tr>
+<th>결정</th>
+<th>근거</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>api healthcheck (소켓 probe)</td>
+<td><code>--wait</code>가 api가 요청을 받을 준비가 될 때까지 기다리게 해서 기동 직후 수신 실패를 막는다. 검증 중 원인을 찾아 추가했다(실패 92건에서 0건으로)</td>
+</tr>
+<tr>
+<td>네트워크 분리 (frontend/backend)</td>
+<td>외부에 여는 지점을 api 하나로 제한해, 인증 없는 브로커와 적재 데이터가 호스트에 노출되지 않게 한다</td>
+</tr>
+<tr>
+<td><code>container_name</code> 미지정</td>
+<td>이름을 고정하면 복제본이 같은 이름을 요구해 충돌한다. compose가 이름을 붙이게 두어야 <code>--scale consumer=N</code>으로 늘릴 수 있다</td>
+</tr>
+</tbody>
+</table>
+<h3 id="1-8-비용과-운영-부담">1-8. 비용과 운영 부담</h3>
+<ul>
+<li>로컬 자원: 다른 사람 노트북에서도 떠야 하므로 자원 사용량도 요구사항에 포함된다. Kafka 힙을 512MB로 제한했고, 부하 중 전체 스택은 407MB를 썼다(V-6).</li>
+<li>운영 부담: Kafka는 후보 중 운영 부담이 가장 크다(파티션 재배치, 리밸런싱, 그룹 모니터링). 이 부담은 받아들이되 줄이는 방향으로 대응했다.</li>
+<li>알람은 consumer lag 하나에만 건다: lag은 생산과 소비 속도 차이가 쌓인 값이라, 컨슈머 종료, I/O 지연, 재시도 반복, 용량 부족처럼 소비 쪽에서 생기는 문제는 결국 이 숫자에 드러난다. CPU, 메모리, I/O 같은 원인 지표는 수집만 하고 알람은 증상에만 건다. 원인 지표에 알람을 걸면 오탐과 미탐이 모두 생기기 때문이다. 판단은 값의 크기보다 증가 추세로 하고, 계속 늘어나면 <code>--scale consumer=N</code>으로 대응한다.</li>
+</ul>
+<h3 id="1-9-한계와-프로덕션-전환">1-9. 한계와 프로덕션 전환</h3>
+<ul>
+<li>브로커 단일 장애점: 브로커 1대, RF=1이다. 데이터 디렉터리를 볼륨에 마운트해서 재시작하면 복구되지만, 프로덕션에서는 브로커 3대, RF=3, <code>min.insync.replicas=2</code>, <code>acks=all</code>로 1대 장애까지 중단과 유실 없이 버티게 한다. API와 consumer는 stateless라 수평 확장으로 대응한다.</li>
+<li>at-least-once의 중복: 좌표로 구별할 수 있는 것은 consumer 재처리로 생긴 중복까지다. 클라이언트가 재전송한 로그는 새로 produce되어 새 좌표를 받기 때문에 구별되지 않는다. 이를 막으려면 클라이언트가 붙인 이벤트 uuid가 필요하다(서버 범위 밖).</li>
+<li>로컬 내구성의 한계: flush, fsync, 볼륨은 각각 프로세스 크래시, 전원 차단, 컨테이너 재생성에 대비하지만, 디스크 자체가 사라지면 로컬 파일은 복구할 수 없다. 이 경우는 브로커 retention 안에서 offset을 되감아 복구하고(지금은 CLI로 수동), 프로덕션에서는 적재 대상이 S3로 바뀌어 이 문제 자체가 없어진다.</li>
+<li>보존 정책 없음: 시간 파티셔닝으로 파일은 나뉘지만, 오래된 파티션을 지우거나 옮기는 기능은 구현하지 않았다. 데모 규모(수 MB, 단기 실행)에서는 디스크 부담이 없어 범위에서 뺐다. 프로덕션에서는 S3 수명주기 정책이 이 역할을 맡는다.</li>
+</ul>
+<hr>
+<h2 id="2-띄우고-관측하기">2. 띄우고 관측하기</h2>
+<p>요구사항은 Docker와 Docker Compose v2(<code>--wait</code> 플래그 사용)뿐이고, 다른 도구는 필요 없다.</p>
+<pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="bash"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">docker</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> compose</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> up</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -d</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --build</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --wait</span></span></code></pre>
+<p><code>--wait</code>는 모든 서비스가 healthy가 될 때까지(api는 요청을 받을 준비가 될 때까지) 기다리므로, 명령이 끝나면 바로 요청을 보낼 수 있다.</p>
+<p>로그 전송과 적재 확인 예시는 3절 V-2에 있다.</p>
+<p>부하 재현(외부 도구 없이):</p>
+<pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="bash"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">python3</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> scripts/send_seq.py</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --n</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 60000</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --concurrency</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 50</span></span></code></pre>
+<p>lag 관측:</p>
+<pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="bash"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">watch</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -n1</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> 'docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh \</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">  --bootstrap-server localhost:9092 --group log-sink --describe'</span></span></code></pre>
+<ul>
+<li>컨슈머 증설: <code>docker compose up -d --scale consumer=3</code></li>
+<li>초기화: <code>docker compose down -v</code></li>
+<li>환경 변수 <code>ROTATE_INTERVAL</code>: part 파일 교체 주기 (데모 60s, 운영 3600s 권장)</li>
+<li>환경 변수 <code>FSYNC</code>: 커밋 전 <code>fsync()</code> 수행 여부 (기본 true)</li>
+</ul>
+<hr>
+<h2 id="3-검증-결과">3. 검증 결과</h2>
+<p>브로커 간 차이(AOF 유실 구간, 소비 시 삭제, retention 보존)는 각 시스템 문서에 나온 설계 사항이라 로컬에서 재현하지 않았다. 실험은 채택한 구조가 1-1의 계약을 지키는지만 확인하고, 예측이 틀린 경우도 그대로 기록했다. 아래 수치는 모두 같은 구성, 같은 세션에서 측정했다.</p>
+<p>V-1(기동)은 2절의 <code>--wait</code> 통과로 판정되므로 따로 절을 두지 않았다.</p>
+<h3 id="v-2-기능-왕복">V-2. 기능 왕복</h3>
+<p>클린 기동(<code>down -v --rmi local</code> 후 <code>up --build --wait</code>) 직후 실행했다.</p>
+<ol>
+<li>전송. 계약 기준인 응답 코드 200을 확인한다.</li>
+</ol>
+<pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="bash"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">curl</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -s</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -w</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> '\nHTTP %{http_code}\n'</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -X</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> POST</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> localhost:8080/api/v1/logs</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> \</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">  -H</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> 'Content-Type: application/json'</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> \</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">  -d</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> '{"user_id":"user_777","seq":0,"action":"item_buy","value":{"item":"sword"},"ts":"2026-07-26T12:00:00Z"}'</span></span></code></pre>
+<pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>{"status":"ok"}</span></span>
+<span class="line"><span>HTTP 200</span></span></code></pre>
+<ol start="2">
+<li>적재. 브로커가 부여한 좌표 <code>_src</code>가 붙어 파일에 기록된다. 클린 기동이라 첫 메시지의 오프셋은 0이다.</li>
+</ol>
+<pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="bash"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">docker</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> compose</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> exec</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> consumer</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> sh</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -c</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "find /data/logs -name '*.jsonl' | xargs cat"</span></span></code></pre>
+<pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>{"user_id": "user_777", "seq": 0, "action": "item_buy", "value": {"item": "sword"}, "ts": "2026-07-26T12:00:00Z", "_src": {"p": 0, "o": 0}}</span></span></code></pre>
+<ol start="3">
+<li>유저별 조회. <code>user_id</code>가 파티션 키이자 조회 기준이다.</li>
+</ol>
+<pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="bash"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">docker</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> compose</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> exec</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> consumer</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> sh</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -c</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "find /data/logs -name '*.jsonl' | xargs grep user_777"</span></span></code></pre>
+<pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>{"user_id": "user_777", "seq": 0, "action": "item_buy", "value": {"item": "sword"}, "ts": "2026-07-26T12:00:00Z", "_src": {"p": 0, "o": 0}}</span></span></code></pre>
+<ol start="4">
+<li>재시작 후 보존. 컨테이너를 내렸다 올려도 볼륨의 건수가 그대로다.</li>
+</ol>
+<pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="bash"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">docker</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> compose</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> restart</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> consumer</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> &#x26;&#x26; </span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sleep</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 3</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">docker</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> compose</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> exec</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> consumer</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> sh</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -c</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "find /data/logs -name '*.jsonl' | xargs cat | wc -l"</span></span></code></pre>
+<pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span> ✔ Container logpipe-consumer-1  Started</span></span>
+<span class="line"><span>1</span></span></code></pre>
+<p>이 네 단계로 계약의 기본 경로(200 응답, 파일 기록, 유저별 조회)와 볼륨 보존을 함께 확인했다.</p>
+<h3 id="v-3-지속-유입-처리">V-3. 지속 유입 처리</h3>
+<table>
+<thead>
+<tr>
+<th>지표</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>부하 중 lag (10s/30s/종료)</td>
+<td>50 → 0 → 0. 계속 늘지 않아 소비가 유입을 따라잡고 있다</td>
+</tr>
+<tr>
+<td>부하 A (send_seq, 60,000건 고정)</td>
+<td>41.0초 소요, 약 1,463 rps, 전건 200, 적재 60,000건 (미적재 0, 중복 0)</td>
+</tr>
+<tr>
+<td>부하 B (hey, 60초 고정, 단일 키)</td>
+<td>2,596 rps, p50 18.1ms, p99 33.9ms, max 63.2ms, 155,821건 전건 200</td>
+</tr>
+<tr>
+<td>부하 종료 후 잔여 lag</td>
+<td>0. 종료 시점에 이미 다 처리했다</td>
+</tr>
+<tr>
+<td>파일 교체</td>
+<td><code>ROTATE_INTERVAL=60</code>, 41초 부하 중 경계를 한 번 지나 part 파일 2개로 나뉜 것을 확인</td>
+</tr>
+</tbody>
+</table>
+<p>두 부하는 키 분포가 다르다. hey는 단일 키(파티션 1개)를 쓰고 send_seq는 키 100개(파티션 3개에 분산)를 쓴다. 그런데 파티션 하나만 쓴 hey가 더 빨랐다(2,596 rps와 1,463 rps). 컨슈머가 1개면 파티션이 몇 개든 병렬 처리 이득이 없어서, 이 구간에서는 파티션 수가 성능 한도를 정하지 않는다.</p>
+<p>차이는 부하 생성기에서 나왔다. send_seq는 파이썬 스레드로 동작해서 부하 중 클라이언트 프로세스가 CPU 101%로 한 코어를 다 쓴다. 따라서 1,463 rps는 부하 생성 스크립트가 낼 수 있는 한도였고, 파이프라인 쪽 한도는 api가 정한다(V-6). 절대값은 세션마다 달라지므로 같은 세션 값끼리만 비교했다.</p>
+<h3 id="v-4-consumer-sigkill">V-4. consumer SIGKILL</h3>
+<p>전송 중 consumer를 SIGKILL로 종료하고 다시 띄운 뒤, 200 목록과 적재 목록을 대조했다(<code>scripts/v4.sh consumer</code>).</p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>200 응답</td>
+<td>10,000 / 10,000 (클린 기동 직후 전건 200)</td>
+</tr>
+<tr>
+<td>200을 받았지만 적재되지 않은 건</td>
+<td>0</td>
+</tr>
+<tr>
+<td>중복 (총 10,050 − 고유 10,000)</td>
+<td>50. 커밋 전 배치가 다시 전달된 것으로, <code>_src</code> 좌표가 같아 구별된다</td>
+</tr>
+</tbody>
+</table>
+<p>커밋 전에 처리된 만큼 중복이 날 것으로 예측했지만, 종료 시점을 바꿔 가며 한 처음 세 번은 중복이 0건이었다. 중복은 <code>flush()</code>가 끝나고 <code>commit()</code> 전인 짧은 구간에 종료돼야 생기는데, 배치 주기가 짧아서(500건 이하, 1초 미만) SIGKILL이 그 구간을 자주 비켜 갔다. at-least-once는 최소 1회 전달을 뜻하므로 중복 0건도 정상 동작이다. 네 번째 시도(t=3.1s)에서 그 구간에 걸려 중복 50건이 나왔다.</p>
+<p>중복된 로그의 분포도 이 설명과 맞는다. 50건은 세 파티션에 12건, 16건, 22건으로 나뉘었고, 파티션 안에서 오프셋이 연속이었다(p0은 1163~1174). 커밋되지 못한 마지막 배치가 통째로 다시 전달된 것이다. 중복된 줄은 <code>_src</code>까지 똑같다.</p>
+<pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>{"user_id": "user_43", "seq": 4143, ..., "_src": {"p": 0, "o": 1163}}</span></span>
+<span class="line"><span>{"user_id": "user_43", "seq": 4143, ..., "_src": {"p": 0, "o": 1163}}</span></span></code></pre>
+<p>적재된 전체를 <code>_src</code> 기준으로 중복 제거해 봤다.</p>
+<pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="bash"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">docker</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> compose</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> exec</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> consumer</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> sh</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -c</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "find /data/logs -name '*.jsonl' | xargs cat"</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> \</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">  |</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> python3</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -c</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "import sys,json; print(len({(r['_src']['p'],r['_src']['o']) for r in map(json.loads,sys.stdin)}))"</span></span></code></pre>
+<pre class="astro-code astro-code-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>10000</span></span></code></pre>
+<p>10,050줄이 10,000건으로 줄었고, 200 응답 수와 정확히 같다. 중복은 걸러낼 수 있고 유실은 없다는 설계 의도대로 동작했다.</p>
+<h3 id="v-4-api-sigkill">V-4′. api SIGKILL</h3>
+<p>같은 절차에서 종료 대상만 api로 바꿨다(<code>scripts/v4.sh api</code>).</p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>200 응답</td>
+<td>8,353</td>
+</tr>
+<tr>
+<td>200을 받았지만 적재되지 않은 건</td>
+<td>0</td>
+</tr>
+<tr>
+<td>적재된 고유 건수</td>
+<td>8,379 (+26)</td>
+</tr>
+</tbody>
+</table>
+<p>미적재가 0건인 이유는 응답 순서에 있다. <code>send_and_wait</code>로 브로커 ack를 받은 뒤에만 200을 반환하므로, 200이 나갔다면 이미 브로커에 기록된 것이다. 전송 확인 없이 응답하는 구현이었다면 버퍼에만 있던 메시지에도 200이 나가서 여기서 미적재가 생겼을 것이다.</p>
+<p>26건이 더 많은 것은 반대 방향의 차이다. ack까지 끝났지만 HTTP 응답 직전에 SIGKILL이 들어와서, 적재는 됐는데 클라이언트는 실패로 기록한 경우다. 계약은 한 방향으로만 성립한다. 200을 받으면 적재가 보장되지만, 실패 응답을 받았다고 적재되지 않은 것은 아니다. ack와 응답 사이의 구간은 없앨 수 없어서, 오류가 어느 쪽으로 나게 할지만 정할 수 있다.</p>
+<h3 id="v-5-장애-격리">V-5. 장애 격리</h3>
+<p>부하 중(t=8s)에 consumer를 멈췄다. API는 에러 없이 30,000건 모두 200을 반환했고, 처리하지 못한 양이 lag 11,351까지 쌓였다. consumer를 다시 띄우자 13초 만에 모두 처리됐다(<code>scripts/v5.sh</code>).</p>
+<p>13초 중 대부분은 처리 시간이 아니다. 같은 실험을 초 단위로 계측하며 다시 돌리면(피크 10,743) 재기동 후 8.1초까지는 lag이 피크 값 그대로이고, 9.7초에 0이 된다. 앞의 8초는 컨테이너 기동과 그룹 재참여 시간이고, 실제 처리는 1.6초 이내로 초당 6,700건 이상이다. <code>v5.sh</code>가 보여 주는 13초는 여기에 1초 폴링과 0을 두 번 연속 확인하는 조건이 더해진 상한값이다. V-3에서는 부하 생성 스크립트가 병목이라 컨슈머가 초당 1,463건을 따라간다는 것만 확인했는데, 밀린 양을 한꺼번에 처리하는 이 실험에서 더 높은 처리 능력이 확인됐다.</p>
+<p>적재가 멈춰도 수신은 계속됐다. API가 DB에 바로 쓰는 구조였다면 같은 상황에서 수신 자체가 실패했을 것이다. 큐를 도입한 가장 큰 이유를 이 실험으로 확인했다.</p>
+<p>같은 실험을 <code>FSYNC=false</code>로 다시 돌리면 전건 200, 피크 12,670, 처리 11초다. fsync를 켠 쪽이 13초였지만 피크는 오히려 낮았고(11,351), 두 값의 차이는 <code>v5.sh</code>의 폴링 한 번(약 2.6초) 안에 들어간다. 이 해상도로는 fsync 비용을 따로 측정할 수 없었다. 배치당 fsync 한 번을 최대 500건이 나눠 부담한다는 설계 근거는 그대로지만, 그 크기를 이 실험으로 재지는 못했다.</p>
+<h3 id="v-6-자원-사용량">V-6. 자원 사용량</h3>
+<table>
+<thead>
+<tr>
+<th>컨테이너</th>
+<th>유휴</th>
+<th>부하 중</th>
+<th>CPU (부하)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>kafka</td>
+<td>275 MB</td>
+<td>354 MB</td>
+<td>69%</td>
+</tr>
+<tr>
+<td>api</td>
+<td>34 MB</td>
+<td>36 MB</td>
+<td>110%</td>
+</tr>
+<tr>
+<td>consumer</td>
+<td>17 MB</td>
+<td>17 MB</td>
+<td>8%</td>
+</tr>
+<tr>
+<td>합계</td>
+<td>326 MB</td>
+<td>407 MB</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>CPU%는 코어 1개를 100%로 센다. 그래서 각 컨테이너가 자기 한도에 얼마나 가까운지로 봐야 한다. kafka는 JVM 다중 스레드라 여러 코어를 쓸 수 있어서 69%면 여유가 크다. api는 uvicorn 단일 워커, 즉 파이썬 프로세스 하나라서 GIL 때문에 한도가 약 100%인데, 이미 110%로 한도에 붙어 있다. 이 세션에서 약 2,600 rps가 상한이 된 이유다. consumer는 8%로 여유가 많다.</p>
+<p>병목은 api다. api는 stateless라 워커나 레플리카를 늘리면 해결되고, 설계를 바꿔야 하는 문제는 아니다.</p>
+<h3 id="기동-직후-수신-실패-92건">기동 직후 수신 실패 92건</h3>
+<p>계약 검증(V-4)을 돌리다 200 응답이 9,908/10,000으로 나와 원인을 추적했다. consumer 종료와는 관계없는, 기동 직후 수신 준비 문제였다.</p>
+<p>처음에는 첫 produce에서 토픽이 자동 생성되느라 늦어지는 것으로 추정했다. 하지만 kafka-init으로 토픽을 미리 만든 뒤에도 115건(seq 0~114, 연속)이 실패해서 이 가설은 버렸다.</p>
+<p>실제 원인은 api에 healthcheck가 없는 것이었다. <code>--wait</code>는 컨테이너가 running 상태가 될 때까지만 기다리는데, uvicorn은 lifespan(producer 시작)이 끝난 뒤에야 포트를 연다. 그 사이에 도커 프록시가 연결을 받았다가 reset했다. 소켓 probe healthcheck를 추가해서 <code>--wait</code>가 api의 리슨 준비까지 기다리게 하자, 클린 기동 직후 10,000건이 모두 200을 받았다(92건에서 0건).</p>
+<p>readiness는 프로세스가 떴는지보다 요청을 받을 수 있는지로 판정해야 한다. <code>--wait</code>의 기본 기준(running)은 앞의 것이라서, 뒤의 것을 확인하는 healthcheck를 따로 정의해야 한다. 1-7의 api healthcheck 결정이 여기서 나왔다.</p>
+<hr>
+<h2 id="4-aws로-옮긴다면">4. AWS로 옮긴다면</h2>
+<p>ALB(public, 2AZ)에서 ECS Fargate(private, 2AZ), Kinesis Data Streams, Firehose를 거쳐 S3에 쌓는 구성이다.</p>
+<p><img src="/Archive/images/posts/ingame-log-pipeline/02.png" alt="AWS 아키텍처"></p>
+<p>로컬 compose 구조를 관리형 서비스로 그대로 옮긴 형태다.</p>
+<table>
+<thead>
+<tr>
+<th>로컬 (compose)</th>
+<th>AWS</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Kafka (파티션)</td>
+<td>Kinesis Data Streams (샤드)</td>
+</tr>
+<tr>
+<td>Consumer와 도커 볼륨의 JSONL</td>
+<td>Firehose, S3</td>
+</tr>
+<tr>
+<td><code>dt=/hour=/part-*</code> 레이아웃</td>
+<td>Firehose S3 파티셔닝 (경로 형태 동일)</td>
+</tr>
+<tr>
+<td>backend 네트워크 (비노출)</td>
+<td>private subnet</td>
+</tr>
+<tr>
+<td>api healthcheck</td>
+<td>ALB 타깃 헬스체크</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>관리형 서비스를 쓰는 이유: 1-8에서 말한 Kafka 운영 부담(파티션 재배치, 리밸런싱, 그룹 모니터링)을 AWS에 맡기면서 샤드 기반 확장 방식은 유지한다. 운영 부담을 비용으로 바꾸는 결정이고, 관리형 요금은 자체 운영에 드는 실제 비용(인력 시간, 온콜, 장애 위험)과 비교해야 한다.</li>
+<li>비용 설계: S3 수명주기 정책(Standard에서 Glacier로), Firehose 단계의 Parquet 변환(저장과 스캔 비용 절감), 수집 경로의 VPC 엔드포인트(NAT 데이터 처리 비용 회피).</li>
+<li>Terraform 범위: 수집부터 적재까지 전체 경로를 작성했다. VPC, Subnet, IGW, NAT, ALB, ECS Fargate(이미지는 자리표시), Kinesis(샤드 3, 로컬 파티션 3에 대응), Firehose(<code>dt=/hour=</code> prefix, 60초 버퍼로 ROTATE_INTERVAL에 대응), S3(90일 뒤 Glacier, 5년 뒤 삭제)다. 위 대응표의 구조가 코드에서도 그대로 성립하고, <code>terraform validate</code>를 통과했다(실제 프로비저닝은 하지 않았다).</li>
+</ul> </div> </div>  <div class="after-links" data-astro-cid-76myfbon> <a class="post-link" href="/Archive/blog/" data-astro-cid-76myfbon>글 목록</a> <a class="post-link" href="/Archive/PORTFOLIO/" data-astro-cid-76myfbon>포트폴리오</a> </div> </article> <aside class="toc" aria-label="목차" data-astro-cid-76myfbon> <p class="toc-title" data-astro-cid-76myfbon>목차</p> <ul data-astro-cid-76myfbon> <li class="d2" data-astro-cid-76myfbon> <a href="#0-가정한-문제" data-slug="0-가정한-문제" data-astro-cid-76myfbon> 0. 가정한 문제 </a> </li><li class="d2" data-astro-cid-76myfbon> <a href="#1-구조-선택" data-slug="1-구조-선택" data-astro-cid-76myfbon> 1. 구조 선택 </a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#1-1-문제-정의와-계약" data-slug="1-1-문제-정의와-계약" data-astro-cid-76myfbon> 1-1. 문제 정의와 계약 </a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#1-2-세-후보의-층위" data-slug="1-2-세-후보의-층위" data-astro-cid-76myfbon> 1-2. 세 후보의 층위 </a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#1-3-수집-층에-큐를-둔-이유" data-slug="1-3-수집-층에-큐를-둔-이유" data-astro-cid-76myfbon> 1-3. 수집 층에 큐를 둔 이유 </a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#1-4-브로커-비교와-kafka-선택" data-slug="1-4-브로커-비교와-kafka-선택" data-astro-cid-76myfbon> 1-4. 브로커 비교와 Kafka 선택 </a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#1-5-적재-층에-파일을-둔-이유" data-slug="1-5-적재-층에-파일을-둔-이유" data-astro-cid-76myfbon> 1-5. 적재 층에 파일을 둔 이유 </a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#1-6-최종-구조" data-slug="1-6-최종-구조" data-astro-cid-76myfbon> 1-6. 최종 구조 </a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#1-7-설계-결정" data-slug="1-7-설계-결정" data-astro-cid-76myfbon> 1-7. 설계 결정 </a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#1-8-비용과-운영-부담" data-slug="1-8-비용과-운영-부담" data-astro-cid-76myfbon> 1-8. 비용과 운영 부담 </a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#1-9-한계와-프로덕션-전환" data-slug="1-9-한계와-프로덕션-전환" data-astro-cid-76myfbon> 1-9. 한계와 프로덕션 전환 </a> </li><li class="d2" data-astro-cid-76myfbon> <a href="#2-띄우고-관측하기" data-slug="2-띄우고-관측하기" data-astro-cid-76myfbon> 2. 띄우고 관측하기 </a> </li><li class="d2" data-astro-cid-76myfbon> <a href="#3-검증-결과" data-slug="3-검증-결과" data-astro-cid-76myfbon> 3. 검증 결과 </a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#v-2-기능-왕복" data-slug="v-2-기능-왕복" data-astro-cid-76myfbon> V-2. 기능 왕복 </a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#v-3-지속-유입-처리" data-slug="v-3-지속-유입-처리" data-astro-cid-76myfbon> V-3. 지속 유입 처리 </a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#v-4-consumer-sigkill" data-slug="v-4-consumer-sigkill" data-astro-cid-76myfbon> V-4. consumer SIGKILL </a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#v-4-api-sigkill" data-slug="v-4-api-sigkill" data-astro-cid-76myfbon> V-4′. api SIGKILL </a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#v-5-장애-격리" data-slug="v-5-장애-격리" data-astro-cid-76myfbon> V-5. 장애 격리 </a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#v-6-자원-사용량" data-slug="v-6-자원-사용량" data-astro-cid-76myfbon> V-6. 자원 사용량 </a> </li><li class="d3" data-astro-cid-76myfbon> <a href="#기동-직후-수신-실패-92건" data-slug="기동-직후-수신-실패-92건" data-astro-cid-76myfbon> 기동 직후 수신 실패 92건 </a> </li><li class="d2" data-astro-cid-76myfbon> <a href="#4-aws로-옮긴다면" data-slug="4-aws로-옮긴다면" data-astro-cid-76myfbon> 4. AWS로 옮긴다면 </a> </li> </ul> </aside> </div>  </main> <footer class="site-footer"> <div class="wrap footer-row wide"> <span>© 2026 윤정환</span> <a href="mailto:yuntyu01@gmail.com">yuntyu01@gmail.com</a> <a href="/Archive/rss.xml">RSS</a> </div> </footer> <script>
+      // 라이트/다크 전환 - 고른 값은 기억, 고르기 전에는 시스템 설정을 따라가고, 다른 탭(포트폴리오 등)과 맞춘다
+      (function () {
+        var KEY = "portfolio-theme", root = document.documentElement, btn = document.getElementById("themeBtn");
+        var mq = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+        function stored() { try { var t = localStorage.getItem(KEY); return t === "light" || t === "dark" ? t : null; } catch (e) { return null; } }
+        function apply(t) {
+          root.setAttribute("data-theme", t);
+          var label = t === "dark" ? "라이트 모드로 전환" : "다크 모드로 전환";
+          btn.setAttribute("aria-label", label); btn.title = label;
+        }
+        apply(root.getAttribute("data-theme") === "dark" ? "dark" : "light");
+        btn.addEventListener("click", function () {
+          var t = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+          try { localStorage.setItem(KEY, t); } catch (e) {}
+          apply(t);
+        });
+        if (mq) {
+          var follow = function (e) { if (!stored()) apply(e.matches ? "dark" : "light"); };
+          if (mq.addEventListener) mq.addEventListener("change", follow); else if (mq.addListener) mq.addListener(follow);
+        }
+        addEventListener("storage", function (e) { if (e.key === KEY) apply(stored() || (mq && mq.matches ? "dark" : "light")); });
+      })();
+    </script> </body> </html> <script type="module">const n=document.querySelector(".post-tree"),s=n?.querySelector("h1"),r=()=>{if(!n||!s)return;const e=parseFloat(getComputedStyle(s).lineHeight)||s.offsetHeight;n.style.setProperty("--rail-top",`${s.offsetTop+e/2}px`)};r();addEventListener("load",r);addEventListener("resize",r);const l=new Map;document.querySelectorAll(".toc a[data-slug]").forEach(e=>l.set(e.dataset.slug,e));if(l.size){const e=[...l.keys()].map(t=>document.getElementById(t)).filter(Boolean),a=()=>{let t=e[0];for(const o of e)o.getBoundingClientRect().top<100&&(t=o);l.forEach((o,c)=>o.classList.toggle("on",c===t?.id))};addEventListener("scroll",a,{passive:!0}),a()}</script> 
